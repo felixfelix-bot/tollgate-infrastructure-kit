@@ -88,6 +88,7 @@ spec: `/home/c03rad0r/plans/audio-bridge-p1-design.md` (local).
 - Rollback everything: restore `docker-compose.yml.bak-audio-bridge`,
   `docker compose up -d`, `docker compose rm -sf minio minio-init` (volume
   `buzz-relay-minio` can be dropped afterwards if desired).
+<<<<<<< HEAD
 
 
 ## Live deployment verification — 2026-08-16 (t_c40afae4)
@@ -102,3 +103,5 @@ spec: `/home/c03rad0r/plans/audio-bridge-p1-design.md` (local).
 - Guards verified: unauth `PUT /upload` -> 401; hermes-sitarani (127.0.0.1:9000) untouched;
   minio internal-only (no host ports); postgres/redis never recreated.
 - Rollback: restore `/opt/buzz-relay/docker-compose.yml.bak-audio-bridge` + `docker compose up -d`.
+=======
+>>>>>>> 2d0a11b (docs: add PATCHES.md + buzz-relay service entry (tollgate:audio-validate, t_c40afae4))
