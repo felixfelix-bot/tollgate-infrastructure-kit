@@ -256,7 +256,7 @@
       Relay: {{ hermes_tenants_relay_url }}
       Hermes image: {{ hermes_tenants_image }}
       Routstrd image: {{ hermes_tenants_routstrd_image }}
-      LLM proxy: {{ hermes_tenants_llm_proxy_url }}
+      LLM routing: per-tenant routstr-proxy key (model.api_key from item.zai_api_key)
       Log config: {{ hermes_tenants_log_driver }}, max-size={{ hermes_tenants_log_max_size }}, max-file={{ hermes_tenants_log_max_file }}
       Hermes resource limits: memory={{ hermes_tenants_resource_limits.memory }}, cpus={{ hermes_tenants_resource_limits.cpus }}, reservation={{ hermes_tenants_resource_reservations.memory }}, stop_grace={{ hermes_tenants_stop_grace_period }}
       Routstrd resource limits: memory={{ hermes_tenants_routstrd_resource_limits.memory }}, cpus={{ hermes_tenants_routstrd_resource_limits.cpus }}, reservation={{ hermes_tenants_routstrd_resource_reservations.memory }}

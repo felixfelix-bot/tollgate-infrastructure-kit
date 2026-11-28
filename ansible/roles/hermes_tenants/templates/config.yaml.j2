@@ -12,11 +12,13 @@
 # `custom` (NOT `openai`/`zai`) for a bare OpenAI-compatible base_url, or the
 # gateway logs "Unknown provider" and every call fails. The routstrd sidecar
 # pattern (port 8008) is NOT deployed on VPS2; keep using the direct key path.
+# The key below is the tenant loop variable (`item.zai_api_key`), the same
+# per-tenant attribute the `.env` task renders — both files stay in lockstep.
 model:
   default: "glm-5.2"
   provider: "custom"
   base_url: "http://routstr:8000/v1"
-  api_key: {{ hermes_tenants_routstr_api_key | default('') }}
+  api_key: {{ item.zai_api_key }}
 
 nostr:
   relays: [{{ hermes_tenants_nostr_relays.split(',') | map('trim') | select | join(', ') }}]

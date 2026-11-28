@@ -51,12 +51,13 @@ hermes_tenants_nostr_nsec_path: "/nsec/nsec.txt"
 # IM-05: every tenant routes through the SHARED routstr-proxy on the
 # routstr_default docker net (service `routstr`, port 8000) with its OWN
 # per-tenant `sk-` child API key (minted under a distinct funded parent for
-# cost isolation). `provider` must be `custom` for a bare OpenAI-compatible
-# base_url; `zai`/`openai` cause "Unknown provider" and hard LLM failure.
-# The routstrd SIDECAR (port 8008) and the old `hermes_tenants_llm_proxy_url`
-# are NOT deployed on VPS2 — the live fleet uses the direct key path.
-hermes_tenants_routstr_api_key: ""
-hermes_tenants_llm_proxy_url: "http://routstr:8000/v1"
+# cost isolation). The key is carried per tenant as `item.zai_api_key`
+# (playbook 45: `zai_api_key: "{{ lookup('env', 'ZAI_API_KEY_<NAME>') }}"`) —
+# the SAME per-tenant attribute the `.env` task renders, so config.yaml and
+# .env can never disagree. `provider` must be `custom` for a bare
+# OpenAI-compatible base_url; `zai`/`openai` cause "Unknown provider" and hard
+# LLM failure. The routstrd SIDECAR (port 8008) is NOT deployed on VPS2 — the
+# live fleet uses the direct key path.
 hermes_tenants_routstrd_config:
   port: 8008
   health_endpoint: "/health"

@@ -54,7 +54,6 @@ Each tenant has its own Cashu wallet (persisted in `routstrd-<tenant>-data` volu
 |---|---|---|
 | `hermes_tenants_nostr_relays` | `ws://nip29-relay:7780,...` | Comma-separated Nostr relay URLs |
 | `hermes_tenants_nostr_groups` | `""` | Comma-separated NIP-29 group IDs |
-| `hermes_tenants_llm_proxy_url` | `http://routstrd:8008/v1` | LLM proxy URL (routstrd sidecar) |
 | `hermes_tenants_gateway_port_base` | `9000` | Base host port for tenant gateways (incremented per tenant) |
 | `hermes_tenants_health_port_base` | `9100` | Base host port for tenant health endpoints |
 
@@ -109,7 +108,7 @@ Each tenant is a dict with:
 - `name`: unique identifier (used for container name, network, volume, directory)
 - `npub`: Nostr public key (npub1...) — auto-generated if omitted
 - `nsec`: Nostr secret key (nsec1...) — auto-generated if omitted
-- `zai_api_key`: ZAI API key for LLM inference
+- `zai_api_key`: the tenant's OWN per-tenant routstr-proxy `sk-` child API key. Rendered into both `.env` (`ZAI_API_KEY=`) and `config/config.yaml` (`model.api_key`), so the two files can never disagree.
 
 ## What the Role Does
 
