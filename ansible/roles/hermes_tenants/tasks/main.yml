@@ -121,6 +121,13 @@
     label: "{{ item.item.name }}"
   when: item.stat is defined and item.stat.exists
 
+- name: Create shared routstrd network used by all tenant sidecars
+  community.docker.docker_network:
+    name: routstr_default
+    state: present
+    driver: bridge
+    internal: false
+
 - name: Create per-tenant Docker network (isolate friends)
   community.docker.docker_network:
     name: "hermes-net-{{ item.name }}"
@@ -146,6 +153,7 @@
   loop: "{{ hermes_tenants_tenants }}"
   loop_control:
     label: "{{ item.name }}"
+  when: hermes_tenants_routstrd_enabled | bool
 
 - name: Deploy per-tenant Hermes config (write-only-if-absent)
   ansible.builtin.template:
@@ -213,6 +221,7 @@
   loop: "{{ hermes_tenants_tenants }}"
   loop_control:
     label: "{{ item.name }}"
+  when: hermes_tenants_routstrd_enabled | bool
 
 - name: Wait for Hermes tenant containers to be healthy
   ansible.builtin.command: "docker inspect --format {% raw %}'{{.State.Health.Status}}'{% endraw %} hermes-{{ item.name }}"
@@ -235,8 +244,8 @@
       Networks: {{ hermes_tenants_tenants | map(attribute='name') | map('regex_replace', '^', 'hermes-net-') | join(', ') }}
       Relay: {{ hermes_tenants_relay_url }}
       Hermes image: {{ hermes_tenants_image }}
-      Routstrd image: {{ hermes_tenants_routstrd_image }}
-      LLM proxy: {{ hermes_tenants_llm_proxy_url }}
+      Routstrd sidecar: {{ 'ENABLED (image ' ~ hermes_tenants_routstrd_image ~ ')' if hermes_tenants_routstrd_enabled | bool else 'DISABLED (external proxy ' ~ hermes_tenants_llm_proxy_url ~ ')' }}
+      LLM proxy: {{ hermes_tenants_llm_proxy_url if not (hermes_tenants_routstrd_enabled | bool) else 'http://routstrd-<tenant>:' ~ hermes_tenants_routstrd_config.port ~ '/v1' }}
       Log config: {{ hermes_tenants_log_driver }}, max-size={{ hermes_tenants_log_max_size }}, max-file={{ hermes_tenants_log_max_file }}
       Hermes resource limits: memory={{ hermes_tenants_resource_limits.memory }}, cpus={{ hermes_tenants_resource_limits.cpus }}, reservation={{ hermes_tenants_resource_reservations.memory }}, stop_grace={{ hermes_tenants_stop_grace_period }}
       Routstrd resource limits: memory={{ hermes_tenants_routstrd_resource_limits.memory }}, cpus={{ hermes_tenants_routstrd_resource_limits.cpus }}, reservation={{ hermes_tenants_routstrd_resource_reservations.memory }}

@@ -10,8 +10,15 @@ services:
     env_file:
       - .env
     environment:
-      # Route LLM calls through routstrd sidecar for Cashu payment handling
+      # Sidecar on: route LLM calls through the per-tenant routstrd service for
+      # Cashu payment handling. Sidecar off (default): route to the shared
+      # external proxy instead - without this the setting is unset and the
+      # gateway has no LLM proxy at all.
+{% if hermes_tenants_routstrd_enabled %}
       LLM_PROXY_URL: http://routstrd-{{ tenant_name }}:{{ hermes_tenants_routstrd_config.port }}/v1
+{% else %}
+      LLM_PROXY_URL: {{ hermes_tenants_llm_proxy_url }}
+{% endif %}
     volumes:
       # Must match HERMES_HOME in the image (/opt/data in Dockerfile.slim),
       # otherwise the gateway reads/writes the wrong home.
@@ -23,9 +30,11 @@ services:
       - hermes-net-{{ tenant_name }}
     ports:
       - "{{ tenant_gateway_port }}:8080"
+{% if hermes_tenants_routstrd_enabled %}
     depends_on:
       routstrd-{{ tenant_name }}:
         condition: service_healthy
+{% endif %}
     healthcheck:
       # HTTP-only: the gateway serves /health via the api_server platform.
       # A pgrep-based check matches its own 'sh -c' wrapper and always passes.
@@ -44,6 +53,7 @@ services:
         max-file: "{{ hermes_tenants_log_max_file }}"
     security_opt:
       - no-new-privileges:true
+{% if hermes_tenants_routstrd_enabled %}
 
   routstrd-{{ tenant_name }}:
     image: {{ hermes_tenants_routstrd_image }}
@@ -71,14 +81,17 @@ services:
         max-file: "{{ hermes_tenants_log_max_file }}"
     security_opt:
       - no-new-privileges:true
+{% endif %}
 
 volumes:
   hermes-{{ tenant_name }}-data:
     external: true
     name: hermes-{{ tenant_name }}-data
+{% if hermes_tenants_routstrd_enabled %}
   routstrd-{{ tenant_name }}-data:
     external: true
     name: routstrd-{{ tenant_name }}-data
+{% endif %}
 
 networks:
   routstr_default:

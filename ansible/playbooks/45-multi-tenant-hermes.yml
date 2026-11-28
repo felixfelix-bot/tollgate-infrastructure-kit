@@ -108,7 +108,11 @@
         nsec: "{{ lookup('env', 'BEKKA_NSEC') }}"
         zai_api_key: "{{ lookup('env', 'ZAI_API_KEY_BEKKA') }}"
     hermes_tenants_deployment_admin_nsec: "{{ lookup('env', 'DEPLOYMENT_ADMIN_NSEC') }}"
-    hermes_tenants_image: "hermes-agent:nostr-slim"
+    # Image tag must name an image that actually exists on VPS2. Live box runs
+    # hermes-agent:nostr; the old hermes-agent:nostr-slim pin does not exist
+    # there and made converge crash-loop (T2.2a defect D2). The T2.4 canary
+    # overrides this with hermes-agent:nostr-slim2 via -e.
+    hermes_tenants_image: "hermes-agent:nostr"
     hermes_tenants_base_dir: "{{ tollgate_base_dir | default('/opt/tollgate') }}/hermes"
 
 - name: Verify multi-tenant deployment

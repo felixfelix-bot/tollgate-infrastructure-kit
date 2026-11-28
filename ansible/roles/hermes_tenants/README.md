@@ -23,6 +23,11 @@ Deploys multiple isolated Hermes Agent instances as Docker containers on a singl
 | `hermes_tenants_tenants` | `[]` | List of tenant dicts (see below) |
 | `hermes_tenants_container_restart` | `unless-stopped` | Docker restart policy |
 
+`hermes_tenants_image` is deployment-specific: the tag must name an image that
+*exists on the target host*, otherwise `docker compose up` fails and the tenant
+crash-loops. The default tracks the tag live on VPS2 (`hermes-agent:nostr`);
+override it per host (e.g. a canary rebuild `hermes-agent:nostr-slim2`).
+
 ### Networking
 
 | Variable | Default | Description |
@@ -37,8 +42,18 @@ Deploys multiple isolated Hermes Agent instances as Docker containers on a singl
 
 | Variable | Default | Description |
 |---|---|---|
+| `hermes_tenants_routstrd_enabled` | `false` | Deploy a per-tenant routstrd sidecar |
+| `hermes_tenants_routstrd_image` | `routstrd:latest` | routstrd sidecar image (only used when enabled) |
 | `hermes_tenants_routstrd_config.port` | `9000` | Internal routstrd port |
 | `hermes_tenants_routstrd_config.health_endpoint` | `/health` | Health endpoint path |
+
+The sidecar is **off by default** and the role never requires a routstrd image
+to exist: with `hermes_tenants_routstrd_enabled: false` the compose service,
+its `depends_on`, its external volume and its health-wait task are all omitted,
+and the tenant's `LLM_PROXY_URL` points at `hermes_tenants_llm_proxy_url`
+(the shared external proxy — live VPS2: `http://routstr:8000`) instead of
+`http://routstrd-<tenant>:8008/v1`. Set it to `true` only on a host where the
+routstrd image is actually built and published.
 
 ### Resource Limits
 
@@ -69,9 +84,13 @@ Deploys multiple isolated Hermes Agent instances as Docker containers on a singl
 | `hermes_tenants_routstrd_config.port` | `9000` | Internal routstrd port to check |
 | `hermes_tenants_routstrd_config.health_endpoint` | `/health` | Routstrd health endpoint path |
 
-The healthcheck tests both the gateway (port 8080/health) and routstrd (port 9000/health).
-If the gateway endpoint is unreachable, it falls back to `pgrep hermes` (process alive check).
-If unhealthy after 3 retries, Docker auto-restarts the container (`restart: unless-stopped`).
+The role ships an **HTTP-only** healthcheck, `curl -sf http://localhost:8080/health`
+(the gateway serves `/health` via the `api_server` platform). The old
+`pgrep -f 'hermes gateway run'` variant matched its own `sh -c` wrapper and
+reported `healthy` with no gateway running. There is no fallback to a process
+check. If unhealthy after 3 retries, Docker auto-restarts the container
+(`restart: unless-stopped`). When the routstrd sidecar is enabled its container
+gets its own `curl -sf http://localhost:8008/health` healthcheck.
 
 ### Security
 
@@ -94,11 +113,11 @@ For each tenant:
 
 1. **Generates nsec/npub keypair** — if `nsec` is not provided, generates a fresh Nostr keypair using `pynostr` and writes the nsec to `nsec/nsec.txt`
 2. **Creates Docker volume** — `hermes-<name>-data` for persistent state
-3. **Writes docker-compose.yml** — per-tenant compose file with env vars (NOSTR_RELAYS, NOSTR_GROUPS, NOSTR_NSEC_PATH, LLM_PROXY_URL, routstrd config)
+3. **Writes docker-compose.yml** — per-tenant compose file with env vars (NOSTR_RELAYS, NOSTR_GROUPS, NOSTR_NSEC_PATH, LLM_PROXY_URL) and, only when the sidecar is enabled, the routstrd service + `depends_on`
 4. **Creates per-tenant Docker network** — `hermes-net-<name>` isolates each friend from the others
-5. **Configures resource limits** — memory and CPU caps via Docker deploy.resources
+5. **Configures resource limits** — memory and CPU caps via `mem_limit`/`mem_reservation`/`cpus`
 6. **Configures log management** — json-file driver, max-size 10m, max-file 3
-7. **Adds healthcheck** — checks routstrd health endpoint, auto-restarts on failure
+7. **Adds healthcheck** — HTTP gateway check, auto-restarts on failure
 8. **No Docker socket mount** — tenant containers cannot control the Docker daemon
 
 ## Example

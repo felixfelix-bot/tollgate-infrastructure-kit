@@ -1,6 +1,24 @@
 ---
-hermes_tenants_image: "hermes-agent:nostr-slim"
+# Image tag is deployment-specific and MUST name an image that actually exists
+# on the target host. Default tracks the tag that is live on VPS2
+# (`docker images` on testserver2 lists hermes-agent:nostr, id b518c8b42609).
+# Override per host for a canary rebuild (e.g. hermes-agent:nostr-slim2).
+# Rationale: a role default pinning an unbuilt tag makes `docker compose up`
+# fail outright and the tenants crash-loop — the live box is the source of
+# truth for what is deployable today.
+hermes_tenants_image: "hermes-agent:nostr"
+
+# Per-tenant routstrd sidecar. OFF by default: no routstrd image has been built
+# or published (VPS2 runs zero routstrd containers and has zero routstrd volume
+# s), so enabling it unconditionally makes converge impossible. When false the
+# tenant routes LLM calls to the shared external proxy in
+# hermes_tenants_llm_proxy_url (live VPS2: http://routstr:8000).
+hermes_tenants_routstrd_enabled: false
 hermes_tenants_routstrd_image: "routstrd:latest"
+
+# LLM proxy consulted when the routstrd sidecar is disabled.
+hermes_tenants_llm_proxy_url: "http://routstr:8000"
+
 hermes_tenants_base_dir: "{{ tollgate_base_dir | default('/opt/tollgate') }}/hermes"
 hermes_tenants_relay_url: "ws://nip29-relay:7780"
 hermes_tenants_deployment_admin_nsec: ""
@@ -36,7 +54,6 @@ hermes_tenants_routstrd_resource_reservations:
 hermes_tenants_nostr_relays: "ws://nip29-relay:7780,wss://relay.damus.io,wss://nos.lol"
 hermes_tenants_nostr_groups: ""
 hermes_tenants_nostr_nsec_path: "/nsec/nsec.txt"
-hermes_tenants_llm_proxy_url: "http://routstrd:8008/v1"
 hermes_tenants_routstrd_config:
   port: 8008
   health_endpoint: "/health"
