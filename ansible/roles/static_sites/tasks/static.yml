@@ -1,0 +1,80 @@
+---
+- name: Ensure Node.js is installed
+  ansible.builtin.shell: |
+    set -o pipefail
+    curl -fsSL https://deb.nodesource.com/setup_{{ static_sites_node_version }}.x | bash -
+    apt-get install -y nodejs
+  args:
+    executable: /bin/bash
+    creates: /usr/bin/node
+
+- name: Clone site repository
+  ansible.builtin.git:
+    repo: "{{ site.repo }}"
+    version: "{{ site.branch | default('main') }}"
+    dest: "{{ site.dest }}"
+    depth: 1
+    force: true
+  register: static_sites_clone
+
+- name: Check site dependency marker
+  ansible.builtin.stat:
+    path: "{{ site.dest }}/node_modules/.package-lock.json"
+  register: static_sites_node_modules
+
+- name: Check site build output
+  ansible.builtin.stat:
+    path: "{{ site.dest }}/{{ site.build_dir }}/index.html"
+  register: static_sites_build
+
+- name: Install site dependencies
+  ansible.builtin.command: npm install --legacy-peer-deps
+  args:
+    chdir: "{{ site.dest }}"
+  environment:
+    NPM_CONFIG_LEGACY_PEER_DEPS: "true"
+  when: static_sites_clone.changed or not static_sites_node_modules.stat.exists
+  changed_when: true
+
+- name: Build site
+  ansible.builtin.shell: "set -o pipefail; {{ site.build_cmd }}"
+  args:
+    executable: /bin/bash
+    chdir: "{{ site.dest }}"
+  environment:
+    NPM_CONFIG_LEGACY_PEER_DEPS: "true"
+    PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"
+    CI: "true"
+    DISABLE_ESLINT_PLUGIN: "true"
+  when: static_sites_clone.changed or not static_sites_build.stat.exists
+  changed_when: true
+
+- name: Ensure site artifact files exist
+  ansible.builtin.stat:
+    path: "{{ site.dest }}/{{ site.build_dir }}/{{ item }}"
+  loop: "{{ site.required_files | default(['index.html']) }}"
+  register: static_sites_artifacts
+  failed_when: not static_sites_artifacts.stat.exists
+
+- name: Ensure site static directory exists
+  ansible.builtin.file:
+    path: "{{ tollgate_static_dir }}/{{ site.static_subdir }}"
+    state: directory
+    mode: "0755"
+
+# Local-to-local rsync on the target; synchronize would route through the
+# controller and need controller-side rsync plus a second SSH hop.
+- name: Sync site build in place
+  ansible.builtin.command:
+    cmd: >-
+      rsync -a --delete --itemize-changes
+      {{ site.dest }}/{{ site.build_dir }}/
+      {{ tollgate_static_dir }}/{{ site.static_subdir }}/
+  register: static_sites_sync
+  changed_when: static_sites_sync.stdout | length > 0
+
+- name: Verify site served entrypoint
+  ansible.builtin.stat:
+    path: "{{ tollgate_static_dir }}/{{ site.static_subdir }}/index.html"
+  register: static_sites_served_index
+  failed_when: not static_sites_served_index.stat.exists

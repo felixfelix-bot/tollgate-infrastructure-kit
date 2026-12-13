@@ -1,9 +1,12 @@
 ---
-- name: Deploy release-explorer 
+- name: Deploy release-explorer
   hosts: vps
   ignore_unreachable: true
   serial: 1
   become: yes
   gather_facts: yes
   roles:
-    - release_explorer
+    - static_sites
+  vars:
+    static_sites_filter:
+      - release-explorer

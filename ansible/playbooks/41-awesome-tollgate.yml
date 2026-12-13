@@ -6,4 +6,7 @@
   become: true
   gather_facts: true
   roles:
-    - awesome_tollgate
+    - static_sites
+  vars:
+    static_sites_filter:
+      - awesome-tollgate

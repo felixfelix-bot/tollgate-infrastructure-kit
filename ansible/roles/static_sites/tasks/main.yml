@@ -1,0 +1,64 @@
+---
+- name: Resolve the site catalog
+  ansible.builtin.set_fact:
+    static_sites_effective: "{{ static_sites | default(static_sites_catalog, true) }}"
+
+- name: Assert the site filter names only known sites
+  ansible.builtin.assert:
+    that:
+      - static_sites_filter | difference(static_sites_effective | map(attribute='name') | list) | length == 0
+    fail_msg: >-
+      static_sites_filter names unknown site(s):
+      {{ static_sites_filter | difference(static_sites_effective | map(attribute='name') | list) | join(', ') }}
+    quiet: true
+
+- name: Resolve the sites selected for this run
+  ansible.builtin.set_fact:
+    static_sites_selected: >-
+      {{ (static_sites_effective | selectattr('enabled') | selectattr('name', 'in', static_sites_filter) | list)
+         if static_sites_filter | length > 0
+         else (static_sites_effective | selectattr('enabled') | list) }}
+
+- name: Report the selected sites
+  ansible.builtin.debug:
+    msg: "static_sites deploying: {{ static_sites_selected | map(attribute='name') | join(', ') | default('none', true) }}"
+
+- name: Assert every selected site declares a known type
+  ansible.builtin.assert:
+    that:
+      - item.type | default('static') in ['static', 'mirror']
+    fail_msg: "site '{{ item.name }}' has unknown type '{{ item.type | default('static') }}'"
+    quiet: true
+  loop: "{{ static_sites_selected }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Assert mirroring a third-party origin is explicitly approved
+  ansible.builtin.assert:
+    that:
+      - static_sites_allow_mirror | bool or (item.approved | default(false) | bool)
+    fail_msg: >-
+      site '{{ item.name }}' mirrors {{ item.source_url }} without approval.
+      Only set static_sites_allow_mirror=true (or site.approved=true) with operator consent.
+    quiet: true
+  loop: "{{ static_sites_selected | selectattr('type', 'defined') | selectattr('type', 'equalto', 'mirror') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Ensure static site tooling is present
+  ansible.builtin.apt:
+    name:
+      - git
+      - rsync
+      - wget
+      - ca-certificates
+      - curl
+    state: present
+    cache_valid_time: 3600
+
+- name: Deploy each selected site
+  ansible.builtin.include_tasks: "{{ site.type | default('static') }}.yml"
+  loop: "{{ static_sites_selected }}"
+  loop_control:
+    loop_var: site
+    label: "{{ site.name }}"

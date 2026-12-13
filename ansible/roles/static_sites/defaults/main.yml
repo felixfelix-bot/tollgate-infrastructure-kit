@@ -1,0 +1,57 @@
+---
+# Catalog of sites served from tollgate_static_dir. type=static clones and
+# builds a repo; type=mirror wget-mirrors a third-party origin.
+static_sites_catalog:
+  - name: release-explorer
+    type: static
+    enabled: true
+    repo: https://github.com/OpenTollGate/tollgate-release-explorer-site.git
+    branch: main
+    dest: "{{ tollgate_base_dir }}/src/release-explorer"
+    build_cmd: npm run build
+    build_dir: build
+    static_subdir: releases
+    required_files:
+      - index.html
+      - 404.html
+    subdomains:
+      - "releases.{{ base_domain }}"
+    spa_fallback: true
+
+  - name: awesome-tollgate
+    type: static
+    enabled: true
+    repo: https://github.com/OpenTollGate/awesome-tollgate.git
+    branch: main
+    dest: "{{ tollgate_base_dir }}/src/awesome-tollgate"
+    build_cmd: npm run build
+    build_dir: build
+    static_subdir: awesome
+    required_files:
+      - index.html
+      - 404.html
+    subdomains:
+      - "awesome.{{ base_domain }}"
+    spa_fallback: true
+
+  # Disabled: mirroring a third-party origin (tollgate.me) is not approved by
+  # the operator. The mirror mechanism is exercised by tests only.
+  - name: tollgate-landing
+    type: mirror
+    enabled: false
+    approved: false
+    source_url: https://tollgate.me/
+    static_subdir: tollgate
+    subdomains:
+      - "tollgate.{{ base_domain }}"
+    spa_fallback: false
+    mirror_max_age_hours: 168
+
+static_sites_filter: []
+
+static_sites_node_version: 22
+
+static_sites_mirror_force: false
+static_sites_mirror_max_age_hours: 168
+
+static_sites_allow_mirror: false

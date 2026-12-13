@@ -1,0 +1,116 @@
+---
+- name: "Set mirror paths for site: {{ site.name }}"
+  ansible.builtin.set_fact:
+    static_sites_mirror_dir: "{{ tollgate_static_dir }}/{{ site.static_subdir }}"
+    static_sites_mirror_payload: "{{ tollgate_base_dir }}/mirror/{{ site.name }}/payload"
+
+- name: "Ensure mirror directories exist for site: {{ site.name }}"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ tollgate_static_dir }}/{{ site.static_subdir }}"
+    - "{{ tollgate_base_dir }}/mirror/{{ site.name }}"
+
+- name: "Check the last mirror refresh for site: {{ site.name }}"
+  ansible.builtin.stat:
+    path: "{{ tollgate_base_dir }}/mirror/{{ site.name }}/checked"
+  register: static_sites_mirror_checked
+
+- name: "Set mirror host facts for site: {{ site.name }}"
+  ansible.builtin.set_fact:
+    static_sites_mirror_domains: >-
+      {{ (site.source_url | urlsplit('hostname'))
+         ~ ('' if (site.source_url | urlsplit('hostname')).startswith('www.')
+            else ',' ~ 'www.' ~ (site.source_url | urlsplit('hostname'))) }}
+
+- name: "Decide whether the mirror needs a refresh for site: {{ site.name }}"
+  ansible.builtin.set_fact:
+    static_sites_mirror_refresh: >-
+      {{ (not static_sites_mirror_checked.stat.exists)
+         or static_sites_mirror_force | bool
+         or ((ansible_date_time.epoch | int - static_sites_mirror_checked.stat.mtime | int)
+             > ((site.mirror_max_age_hours | default(static_sites_mirror_max_age_hours)) | int) * 3600) }}
+
+- name: "Fetch mirror payload for site: {{ site.name }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    rm -rf "{{ tollgate_base_dir }}/mirror/{{ site.name }}/payload"
+    mkdir -p "{{ tollgate_base_dir }}/mirror/{{ site.name }}/payload"
+    cd "{{ tollgate_base_dir }}/mirror/{{ site.name }}/payload"
+    wget --mirror --page-requisites --convert-links --no-parent \
+         --adjust-extension --no-verbose --no-if-modified-since \
+         --execute robots=off --timeout=30 --tries=3 \
+         --domains="{{ static_sites_mirror_domains }}" \
+         --no-host-directories \
+         "{{ site.source_url }}"
+    test -f index.html
+  args:
+    executable: /bin/bash
+  when: static_sites_mirror_refresh | bool
+  changed_when: true
+
+- name: "Write mirror manifests for site: {{ site.name }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    cd "{{ tollgate_base_dir }}/mirror/{{ site.name }}/payload"
+    find . -type f ! -name 'MIRROR.*' -print0 \
+      | sort -z | xargs -0 -r sha256sum > MIRROR.sha256
+    file_count=$(wc -l < MIRROR.sha256)
+    sha256=$(sha256sum MIRROR.sha256 | cut -d' ' -f1)
+    fetched_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    wget_version=$(wget --version | head -n1 | awk '{print $3}')
+    printf '{\n  "source_url": "%s",\n  "fetched_at": "%s",\n  "file_count": %s,\n  "wget_version": "%s",\n  "sha256": "%s"\n}\n' \
+      "{{ site.source_url }}" "$fetched_at" "$file_count" "$wget_version" "$sha256" > MIRROR.meta.json
+  args:
+    executable: /bin/bash
+  when: static_sites_mirror_refresh | bool
+  changed_when: true
+
+# Content-addressed: an unchanged upstream leaves MIRROR.sha256 byte-identical,
+# so a refresh that fetched nothing new must not touch the served tree.
+- name: "Compare fetched mirror content with the deployed copy for site: {{ site.name }}"
+  ansible.builtin.command:
+    argv:
+      - cmp
+      - -s
+      - "{{ tollgate_base_dir }}/mirror/{{ site.name }}/payload/MIRROR.sha256"
+      - "{{ tollgate_static_dir }}/{{ site.static_subdir }}/MIRROR.sha256"
+  register: static_sites_mirror_cmp
+  changed_when: false
+  failed_when: false
+  when: static_sites_mirror_refresh | bool
+
+- name: "Sync mirror payload into the static directory for site: {{ site.name }}"
+  ansible.builtin.command:
+    cmd: >-
+      rsync -a --delete --itemize-changes
+      {{ tollgate_base_dir }}/mirror/{{ site.name }}/payload/
+      {{ tollgate_static_dir }}/{{ site.static_subdir }}/
+  register: static_sites_mirror_sync
+  changed_when: static_sites_mirror_sync.stdout | length > 0
+  when:
+    - static_sites_mirror_refresh | bool
+    - static_sites_mirror_cmp.rc | default(1) | int != 0
+
+- name: "Record the mirror refresh checkpoint for site: {{ site.name }}"
+  ansible.builtin.file:
+    path: "{{ tollgate_base_dir }}/mirror/{{ site.name }}/checked"
+    state: touch
+    mode: "0644"
+    modification_time: now
+  when: static_sites_mirror_refresh | bool
+  changed_when: false
+
+- name: "Verify mirror entrypoint for site: {{ site.name }}"
+  ansible.builtin.stat:
+    path: "{{ tollgate_static_dir }}/{{ site.static_subdir }}/index.html"
+  register: static_sites_mirror_index
+  failed_when: not static_sites_mirror_index.stat.exists
+
+- name: "Verify mirror checksums for site: {{ site.name }}"
+  ansible.builtin.command:
+    cmd: sha256sum -c --quiet MIRROR.sha256
+    chdir: "{{ tollgate_static_dir }}/{{ site.static_subdir }}"
+  changed_when: false

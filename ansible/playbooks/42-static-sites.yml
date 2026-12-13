@@ -1,0 +1,9 @@
+---
+- name: Deploy every enabled static site
+  hosts: vps
+  ignore_unreachable: true
+  serial: 1
+  become: true
+  gather_facts: true
+  roles:
+    - static_sites
