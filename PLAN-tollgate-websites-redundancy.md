@@ -18,13 +18,12 @@
 | `awesome.tollgate.me` = `awesome.orangesync.tech` | identical `main.94ef9ed2.js`, both July-2026 builds |
 | `tollgate.orangesync.tech` has **no vhost** | `http` → 308, then TLS handshake fails (000) |
 | **The kit cannot reproduce either static site** | kit's `caddy` role writes a **Docker** caddy to `/opt/tollgate/caddy/Caddyfile` (4.7 KB, unreferenced); live server runs **systemd caddy 2.11.3** on a hand-edited 77 KB `/etc/caddy/Caddyfile` where the `awesome`/`releases` blocks were pasted by hand (marked `BEGIN STATIC SITE DEPLOYMENTS (PR #13)`) |
-| `arnsync.tech` **does not exist** | NXDOMAIN, no NS, RDAP 404 |
 | `tollgate.me` is not ours | LiteSpeed origin, `last-modified` Dec 2025, NS `cosmin.ns.cloudflare.com`; our CF token sees only zone `orangesync.tech` |
 | Host pressure | vps2 `/` = 96 % (4.3 G free), Docker images 31.5 G (3.0 G reclaimable) |
 
 ### Operator decisions already taken
 1. Urgency **SOON** — plan now, implement after approval.
-2. `arnsync.tech` — **not ours / to be registered by operator later**; the `*.arnsync.tech` names are produced as a *switchable DNS zone*, and the live rollout uses `orangesync.tech` until the zone exists.
+2. ~~`arnsync.tech` — not ours; produce as a switchable zone~~ **DROPPED (operator, 2026-12-13): the domain is `orangesync.tech`.** All three hostnames live under `orangesync.tech`, which we already own and whose Cloudflare token we hold. No second zone, no `site_zone` switch, no C9.
 3. `tollgate.me` zone — **not under our control**; we do not repoint it. Canonical copies live under our own domain.
 4. `tollgate.<domain>` root — **static mirror of tollgate.me served from our VPS** (redundancy if their host dies).
 
@@ -32,7 +31,7 @@
 
 ## 2. Target end state
 
-For domain `<D>` (today `orangesync.tech`; later `arnsync.tech` by config alone):
+For `<D>` = `orangesync.tech`:
 
 | URL | Serves | Source of truth |
 | --- | --- | --- |
@@ -71,9 +70,9 @@ Non-goals: taking over `tollgate.me` DNS; running a mirror of their LiteSpeed ap
 - **Verification:** role run twice; second run `changed=0` for the site content when the manifest is unchanged, `changed=1` when the upstream commit moves.
 
 ### Card 3 — `feat(cloudflare): DNS as IaC for the site hostnames`
-- Add `tollgate` to `cloudflare_shared_subdomains` + `machine_cloudflare_subdomains` (m1/m2); make the whole set **zone-driven** (`site_zone` var) so `arnsync.tech` is a one-variable switch when the operator registers it.
-- Guard: role must **refuse** to touch a zone whose ID it cannot verify from the token (prevents ever writing into `tollgate.me` by mistake).
-- **Verification:** `curl dns.google/resolve` for all three names returns the VPS IP; re-run is `changed=0`.
+- Add `tollgate` to `cloudflare_shared_subdomains` (all.yml) + `machine_cloudflare_subdomains` (m1.yml, m2.yml); `releases` and `awesome` are already there.
+- Guard: the role must **refuse** to write a zone whose ID it cannot verify from the token (prevents ever writing into `tollgate.me` by mistake). Zone = `orangesync.tech`, id `bc6dec2a56d5d28ce0a365a4b5570c75`, already resolvable by the token.
+- **Verification:** `dns.google/resolve` for `tollgate`, `releases`, `awesome` .orangesync.tech returns the VPS IP; re-run is `changed=0`.
 
 ### Card 4 — `fix(releases): serve the current bundle and stop depending on a dead Pages build`
 - Point `releases.tollgate.me` consumers at the working copy: READMEs / installer pins / any doc that sends users to `releases.tollgate.me` get the canonical `releases.orangesync.tech` (or both, with a note).
@@ -91,25 +90,22 @@ Non-goals: taking over `tollgate.me` DNS; running a mirror of their LiteSpeed ap
 - **Verification:** `nak req -k 1063` completes on every relay that remains configured; the ones that stay broken are gone from config, not just from the explorer.
 
 ### Card 7 — `feat(docs): RUNBOOK — sites, relays, and how to redeploy both copies`
-- `docs/RUNBOOK-static-sites.md`: the three hostnames, which git ref each serves, how to force a rebuild, how the mirror refresh works, how to switch `site_zone` to `arnsync.tech`, and the staleness probe.
+- `docs/RUNBOOK-static-sites.md`: the three hostnames, which git ref each serves, how to force a rebuild, how the mirror refresh works, and the staleness probe.
 - **Verification:** doc commands copy-paste-run green on a clean shell.
 
 ### Card 8 — `chore(ops): reclaim vps2 disk before deploying a second copy`
 - 96 % → target ≤ 85 %: `docker image prune` (3.0 G reclaimable), stale volumes (2.0 G), old `/etc/caddy/Caddyfile.*` backups (39 copies, ~1 MB each), `/srv/tollgate/*.bak-*.tar.gz`.
 - **Verification:** `df -h /` read back before/after; all vhosts still 200 after the prune.
 
-### Card 9 (blocked on operator) — `feat(dns): arnsync.tech zone adoption`
-- Blocked until the domain exists. Deliverable: `site_zone=arnsync.tech` + `CLOUDFLARE_ZONE_ID`/token for that zone; then the **same** playbook run produces `tollgate/releases/awesome.arnsync.tech`. No code change — that is the point of Card 3.
 
 ---
 
 ## 4. Sequencing
 
 ```
-C8 (disk)  ─┐
-C1 (caddy) ─┴─► C2 (static sites) ─► C3 (DNS) ─► C7 (runbook) ─► C9 (operator-gated zone switch)
+C1 (caddy) ─► C2 (static sites) ─► C3 (DNS: add 'tollgate') ─► C7 (runbook)
 C5 (publishers, parallel) ─► C6 (relays, parallel)
-C4 (staleness probe, after C2)
+C4 (staleness probe, after C2)      C8 (disk/retention, independent)
 ```
 
 C1 gates C2 (sites need an Ansible-owned Caddyfile). C2 gates C3 (nothing to point DNS at otherwise). C4 needs C2's deploy path. C5/C6 are independent repos and run in parallel. C8 must precede any new build on vps2.
@@ -128,7 +124,7 @@ C1 gates C2 (sites need an Ansible-owned Caddyfile). C2 gates C3 (nothing to poi
 - **vps3 unreachable** → the "second independent copy" cannot be verified today. Either fix access or scope redundancy to one host + git as the recovery path.
 - **Touching the live 77 KB Caddyfile** is the highest-risk step (20+ vhosts, several managed by other tools). Mitigation: backup, `validate` before reload, one fragment at a time, `import`-based so foreign blocks are untouched.
 - **`tollgate.me` mirror** is a point-in-time snapshot of someone else's site; content/CSS drift is expected and acceptable. It must be labelled a mirror in the page (a banner) to avoid passing ourselves off as them.
-- **`arnsync.tech`** may never be registered — nothing in this plan depends on it existing.
+- **Domain is `orangesync.tech`** (operator correction 2026-12-13); `arnsync.tech` is dropped and nothing references it.
 - Quota FULL now, but C1–C9 is a multi-hour worker load; each card carries its own quota gate at dispatch time.
 
 ## 7. Definition of done
